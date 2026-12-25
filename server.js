@@ -8,6 +8,11 @@ const taskRoutes = require('./routes/taskRoutes');
 const authenticate = require('./middleware/authMiddleware');
 
 const app = express();
+const cors = require('cors');
+
+app.use(cors({
+    origin: process.env.FRONTEND_URL
+}));
 
 app.use(express.json());
 
