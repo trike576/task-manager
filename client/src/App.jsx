@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from './services/api';
 
 import AuthPage from './components/AuthPage';
@@ -36,6 +36,22 @@ function App() {
     const [adding, setAdding] = useState(false);
     const [saving, setSaving] = useState(false);
     const [deletingId, setDeletingId] = useState(null);
+
+    const fetchTasks = useCallback(async () => {
+        setLoading(true);
+
+        try {
+            const response = await api.get('/tasks');
+            setTasks(response.data);
+            setError('');
+        } catch (err) {
+            setError(
+                err.response?.data?.message || 'Failed to fetch tasks.'
+            );
+        } finally {
+            setLoading(false);
+        }
+    }, []);
 
     // Restore an existing login session
     useEffect(() => {
@@ -79,10 +95,8 @@ function App() {
     useEffect(() => {
         if (user) {
             fetchTasks();
-        } else {
-            setTasks([]);
         }
-    }, [user]);
+    }, [user, fetchTasks]);
 
     function handleAuthenticated(data) {
         localStorage.setItem('taskflow_token', data.token);
@@ -100,22 +114,6 @@ function App() {
         setSearch('');
         setFilter('All');
         setError('');
-    }
-
-    async function fetchTasks() {
-        setLoading(true);
-
-        try {
-            const response = await api.get('/tasks');
-            setTasks(response.data);
-            setError('');
-        } catch (err) {
-            setError(
-                err.response?.data?.message || 'Failed to fetch tasks.'
-            );
-        } finally {
-            setLoading(false);
-        }
     }
 
     function handleChange(e) {
