@@ -62,6 +62,17 @@ TaskFlow follows a client-server architecture.
           MongoDB
 ```
 
+## Screenshots
+
+### Login
+![TaskFlow Login](screenshots/login.png)
+
+### Registration
+![TaskFlow Registration](screenshots/register.png)
+
+### Dashboard
+![TaskFlow Dashboard](screenshots/dashboard.png)
+
 ## Project Structure
 
 ```text
