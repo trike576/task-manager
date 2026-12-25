@@ -1,42 +1,74 @@
-const express = require('express');
-const path = require('path');
-
 require('dotenv').config();
+
+const express = require('express');
+const connectDB = require('./config/database');
+
+const authRoutes = require('./routes/authRoutes');
+const taskRoutes = require('./routes/taskRoutes');
+const authenticate = require('./middleware/authMiddleware');
 
 const app = express();
 
-const createTaskRouter = require('./routes/taskRoutes');
-const taskStore = require('./modules/taskStore');
-
-const port = process.env.PORT || 3000;
-let tasks;
-
-app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
-app.set('view engine', 'ejs');
+app.get('/api/health', (req, res) => {
+    res.json({
+        status: 'ok',
+        message: 'Server and database are running.'
+    });
+});
+
+app.use('/api/auth', authRoutes);
+
+// All task endpoints require authentication
+app.use('/api/tasks', authenticate, taskRoutes);
+
+app.use((req, res) => {
+    res.status(404).json({
+        message: 'Route not found.'
+    });
+});
+
+app.use((err, req, res, next) => {
+    console.error(err);
+
+    if (err.code === 11000) {
+        return res.status(409).json({
+            message: 'An account with this email already exists.'
+        });
+    }
+
+    if (
+        err.name === 'ValidationError' ||
+        err.name === 'CastError' ||
+        err.name === 'StrictModeError'
+    ) {
+        return res.status(400).json({
+            message: err.message
+        });
+    }
+
+    res.status(500).json({
+        message: 'Internal server error.'
+    });
+});
+
+const PORT = process.env.PORT || 5000;
 
 async function startServer() {
     try {
-        tasks = await taskStore.loadTasks();
+        if (!process.env.JWT_SECRET) {
+            throw new Error('JWT_SECRET is missing from .env');
+        }
 
-        app.use('/', createTaskRouter(() => tasks));
+        await connectDB();
 
-        app.use((req, res) => {
-            res.status(404).send('Page not found.');
+        app.listen(PORT, () => {
+            console.log(`Server running on port ${PORT}`);
         });
-
-        app.use((err, req, res, next) => {
-            console.log(err.message);
-            res.status(err.statusCode || 500).send(err.message);
-        });
-
-        app.listen(port, () => {
-            console.log(`Server is running at http://localhost:${port}`);
-        });
-    } catch (err) {
-        console.log(`Failed to start server: ${err.message}`);
+    } catch (error) {
+        console.error('Server startup failed:', error.message);
+        process.exit(1);
     }
 }
 

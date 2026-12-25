@@ -1,150 +1,131 @@
 const express = require('express');
+const mongoose = require('mongoose');
+const Task = require('../models/Task');
 
-const taskManager = require('../modules/taskManager');
-const AppError = require('../modules/AppError');
-const taskStore = require('../modules/taskStore');
+const router = express.Router();
 
-function createTaskRouter(getTasks) {
-    const router = express.Router();
+const allowedFields = [
+    'title',
+    'description',
+    'status',
+    'priority',
+    'dueDate'
+];
 
-    function validateTask(req, res, next) {
-        if (!req.body.title || req.body.title.trim().length === 0) {
-            return res.status(400).send('Task title cannot be empty.');
-        }
-
-        req.body.title = req.body.title.trim();
-
-        if (req.body.title.length > 100) {
-            return res.status(400).send('Task title cannot exceed 100 characters.');
-        }
-
-        next();
-    }
-
-    router.get('/', (req, res) => {
-        res.render('index', {
-            tasks: getTasks()
+function validateId(req, res, next) {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({
+            message: 'Invalid task ID.'
         });
-    });
-
-    router.get('/tasks', (req, res) => {
-        const tasks = getTasks();
-        const titles = tasks.map(task => task.title);
-        res.json(titles);
-    });
-
-    router.post('/tasks', validateTask, async (req, res, next) => {
-        const tasks = getTasks();
-        const newTask = taskManager.createTask(tasks, req.body.title);
-
-        try {
-            const updatedTasks = [...tasks, newTask];
-            await taskStore.saveTasks(updatedTasks);
-            tasks.push(newTask);
-            res.status(201).json(newTask);
-        } catch (err) {
-            next(err);
-        }
-    });
-
-    router.get('/api/tasks', (req, res) => {
-        res.json(getTasks());
-    });
-
-    router.get('/api/tasks/:id', (req, res, next) => {
-        const tasks = getTasks();
-        const id = Number(req.params.id);
-        const task = taskManager.findTask(tasks, id);
-
-        if (task) {
-            res.json(task);
-        } else {
-            next(new AppError('Task not found.', 404));
-        }
-    });
-
-    router.delete('/api/tasks/:id', async (req, res, next) => {
-        const tasks = getTasks();
-        const id = Number(req.params.id);
-
-        try {
-            const updatedTasks = tasks.filter(task => task.id !== id);
-
-            if (updatedTasks.length === tasks.length) {
-                return next(new AppError('Task not found.', 404));
-            }
-
-            await taskStore.saveTasks(updatedTasks);
-            tasks.splice(0, tasks.length, ...updatedTasks);
-            res.status(200).json('Task deleted successfully.');
-        } catch (err) {
-            next(new AppError('Failed to delete task.', 500));
-        }
-    });
-
-    function validateUpdate(req, res, next) {
-        const allowedFields = ['title', 'completed'];
-        const fields = Object.keys(req.body);
-
-        // No fields provided
-        if (fields.length === 0) {
-            return res.status(400).send('No fields provided for update.');
-        }
-
-        // Unknown fields
-        for (const field of fields) {
-            if (!allowedFields.includes(field)) {
-                return res.status(400).send(`Invalid field: ${field}`);
-            }
-        }
-
-        // Validate title
-        if ('title' in req.body) {
-            if (typeof req.body.title !== 'string') {
-                return res.status(400).send('Title must be a string.');
-            }
-
-            req.body.title = req.body.title.trim();
-
-            if (req.body.title.length === 0) {
-                return res.status(400).send('Task title cannot be empty.');
-            }
-
-            if (req.body.title.length > 100) {
-                return res.status(400).send('A task title cannot exceed 100 characters.');
-            }
-        }
-
-        // Validate completed
-        if ('completed' in req.body && typeof req.body.completed !== 'boolean') {
-            return res.status(400).send('Completed must be a boolean.');
-        }
-
-        next();
     }
 
-    router.patch('/api/tasks/:id', validateUpdate, async (req, res, next) => {
-        const tasks = getTasks();
-        const id = Number(req.params.id);
-
-        try {
-            const updatedTasks = tasks.map(task => ({ ...task }));
-            const updatedTask = taskManager.updateTask(updatedTasks, id, req.body);
-
-            if (!updatedTask) {
-                return next(new AppError('Task not found.', 404));
-            }
-
-            await taskStore.saveTasks(updatedTasks);
-            tasks.splice(0, tasks.length, ...updatedTasks);
-
-            res.json(updatedTask);
-        } catch (err) {
-            next(new AppError('Failed to update task.', 500));
-        }
-    });
-
-    return router;
+    next();
 }
 
-module.exports = createTaskRouter;
+function validateFields(req, res, next) {
+    if (
+        !req.body ||
+        typeof req.body !== 'object' ||
+        Array.isArray(req.body)
+    ) {
+        return res.status(400).json({
+            message: 'A valid request body is required.'
+        });
+    }
+
+    const invalidFields = Object.keys(req.body).filter(
+        field => !allowedFields.includes(field)
+    );
+
+    if (invalidFields.length > 0) {
+        return res.status(400).json({
+            message: `Invalid fields: ${invalidFields.join(', ')}`
+        });
+    }
+
+    next();
+}
+
+// Get all tasks belonging to the logged-in user
+router.get('/', async (req, res) => {
+    const tasks = await Task.find({
+        user: req.user.id
+    }).sort({ createdAt: -1 });
+
+    res.json(tasks);
+});
+
+// Get one task
+router.get('/:id', validateId, async (req, res) => {
+    const task = await Task.findOne({
+        _id: req.params.id,
+        user: req.user.id
+    });
+
+    if (!task) {
+        return res.status(404).json({
+            message: 'Task not found.'
+        });
+    }
+
+    res.json(task);
+});
+
+// Create task
+router.post('/', validateFields, async (req, res) => {
+    const task = await Task.create({
+        ...req.body,
+        user: req.user.id
+    });
+
+    res.status(201).json(task);
+});
+
+// Update task
+router.patch('/:id', validateId, validateFields, async (req, res) => {
+    if (Object.keys(req.body).length === 0) {
+        return res.status(400).json({
+            message: 'No fields provided for update.'
+        });
+    }
+
+    const task = await Task.findOneAndUpdate(
+        {
+            _id: req.params.id,
+            user: req.user.id
+        },
+        req.body,
+        {
+            new: true,
+            runValidators: true
+        }
+    );
+
+    if (!task) {
+        return res.status(404).json({
+            message: 'Task not found.'
+        });
+    }
+
+    res.json(task);
+});
+
+// Delete task
+router.delete('/:id', validateId, async (req, res) => {
+    const task = await Task.findOneAndDelete({
+        _id: req.params.id,
+        user: req.user.id
+    });
+
+    if (!task) {
+        return res.status(404).json({
+            message: 'Task not found.'
+        });
+    }
+
+    res.json({
+        message: 'Task deleted successfully.'
+    });
+});
+
+module.exports = router;
